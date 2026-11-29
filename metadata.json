@@ -1,0 +1,11 @@
+{
+  "name": "Remix SehatSathi",
+  "description": "Your Voice-First Healthcare Companion for accessible voice and text health guidance, sample facility lookup, demo appointments, and medicine reminders.",
+  "requestFramePermissions": [
+    "microphone",
+    "geolocation"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
