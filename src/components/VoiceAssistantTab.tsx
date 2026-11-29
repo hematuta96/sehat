@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -26,6 +26,7 @@ import {
   runRulesGuidance,
 } from '../utils/rulesEngine';
 import {
+  extractTranscriptFromResults,
   getBcp47Lang,
   getSpeechRecognitionCtor,
   isSpeechRecognitionSupported,
@@ -75,9 +76,72 @@ export const VoiceAssistantTab: React.FC<VoiceAssistantTabProps> = ({
   });
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
+  const manualStopRef = useRef(false);
+  const hasTranscriptRef = useRef(false);
+  const hasErrorRef = useRef(false);
+  const baseTextRef = useRef('');
+  const languageRef = useRef<Language>(language);
+  const draftTextRef = useRef(draftText);
+  const isMountedRef = useRef(true);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const speechSupported = isSpeechRecognitionSupported();
   const ttsSupported = isSpeechSynthesisSupported();
+  const activeBcp47Lang = getBcp47Lang(language);
+
+  useEffect(() => {
+    languageRef.current = language;
+  }, [language]);
+
+  useEffect(() => {
+    draftTextRef.current = draftText;
+  }, [draftText]);
+
+  const stopRecognition = useCallback((abortMode = false) => {
+    const rec = recognitionRef.current;
+    manualStopRef.current = true;
+    if (!rec) {
+      if (isMountedRef.current) {
+        setIsListening(false);
+      }
+      return;
+    }
+
+    if (abortMode) {
+      rec.onstart = null;
+      rec.onspeechstart = null;
+      rec.onspeechend = null;
+      rec.onaudiostart = null;
+      rec.onresult = null;
+      rec.onnomatch = null;
+      rec.onerror = null;
+      rec.onend = null;
+      try {
+        rec.abort();
+      } catch {
+        // Ignore abort errors on teardown
+      }
+      recognitionRef.current = null;
+      if (isMountedRef.current) {
+        setIsListening(false);
+      }
+      return;
+    }
+
+    try {
+      rec.stop();
+    } catch {
+      try {
+        rec.abort();
+      } catch {
+        // Ignore fallback abort errors
+      }
+      recognitionRef.current = null;
+    }
+
+    if (isMountedRef.current) {
+      setIsListening(false);
+    }
+  }, []);
 
   // Keep initial greeting synced when user switches language before starting conversation
   useEffect(() => {
@@ -95,16 +159,36 @@ export const VoiceAssistantTab: React.FC<VoiceAssistantTabProps> = ({
     });
   }, [language]);
 
+  // Stop active recognition and clear stale voice error when language changes
+  useEffect(() => {
+    if (recognitionRef.current) {
+      stopRecognition(true);
+    }
+    setVoiceError(null);
+  }, [language, stopRecognition]);
+
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages, isProcessing]);
 
   useEffect(() => {
+    isMountedRef.current = true;
+
+    const handleVisibilityChange = () => {
+      if (document.hidden && recognitionRef.current) {
+        stopRecognition(true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     return () => {
-      recognitionRef.current?.abort();
+      isMountedRef.current = false;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      stopRecognition(true);
       stopSpeaking();
     };
-  }, []);
+  }, [stopRecognition]);
 
   const playVoice = (text: string) => {
     if (!ttsSupported) return;
@@ -116,61 +200,127 @@ export const VoiceAssistantTab: React.FC<VoiceAssistantTabProps> = ({
     );
   };
 
-  const startRecognitionNow = () => {
+  const startRecognitionNow = useCallback(() => {
+    const activeLanguage = languageRef.current;
+    const activeStrings = TRANSLATIONS[activeLanguage].assistant;
     const Ctor = getSpeechRecognitionCtor();
+
     if (!Ctor) {
-      setVoiceError(strings.micUnsupported);
+      setVoiceError(activeStrings.micUnsupported);
       return;
+    }
+
+    // Ensure any previous recognition instance is fully cleaned up before starting
+    if (recognitionRef.current) {
+      stopRecognition(true);
     }
 
     setVoiceError(null);
     stopSpeaking();
+    setIsSpeaking(false);
+
+    manualStopRef.current = false;
+    hasTranscriptRef.current = false;
+    hasErrorRef.current = false;
+    baseTextRef.current = draftTextRef.current.trim();
 
     try {
       const recognition = new Ctor();
-      recognition.lang = getBcp47Lang(language);
-      recognition.continuous = false;
+      recognition.lang = getBcp47Lang(activeLanguage);
+      recognition.continuous = true;
       recognition.interimResults = true;
       recognition.maxAlternatives = 1;
 
-      const baseText = draftText.trim();
+      recognition.onstart = () => {
+        if (!isMountedRef.current) return;
+        setIsListening(true);
+        setVoiceError(null);
+      };
 
       recognition.onresult = (event) => {
-        let transcript = '';
-        for (let i = 0; i < event.results.length; i += 1) {
-          transcript += event.results[i][0].transcript;
+        if (!isMountedRef.current) return;
+        const { finalTranscript, interimTranscript } = extractTranscriptFromResults(
+          event.results
+        );
+        if (finalTranscript || interimTranscript) {
+          hasTranscriptRef.current = true;
+          setVoiceError(null);
+          const combined = [baseTextRef.current, finalTranscript, interimTranscript]
+            .filter(Boolean)
+            .join(' ');
+          setDraftText(combined);
         }
-        const combined = baseText ? `${baseText} ${transcript.trim()}` : transcript.trim();
-        setDraftText(combined);
+      };
+
+      recognition.onnomatch = () => {
+        if (!isMountedRef.current || hasTranscriptRef.current) return;
+        hasErrorRef.current = true;
+        setVoiceError(TRANSLATIONS[languageRef.current].assistant.micNoSpeechError);
       };
 
       recognition.onerror = (event) => {
-        if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-          setVoiceError(strings.micDeniedError);
-        } else if (event.error !== 'aborted') {
-          setVoiceError(strings.micGenericError);
+        if (!isMountedRef.current) return;
+        const currentStrings = TRANSLATIONS[languageRef.current].assistant;
+        hasErrorRef.current = true;
+
+        switch (event.error) {
+          case 'not-allowed':
+          case 'service-not-allowed':
+            setVoiceError(currentStrings.micDeniedError);
+            break;
+          case 'audio-capture':
+            setVoiceError(currentStrings.micUnavailableError);
+            break;
+          case 'no-speech':
+            setVoiceError(currentStrings.micNoSpeechError);
+            break;
+          case 'network':
+            setVoiceError(currentStrings.micNetworkError);
+            break;
+          case 'language-not-supported':
+            setVoiceError(currentStrings.micLangUnsupportedError);
+            break;
+          case 'aborted':
+            if (!manualStopRef.current) {
+              setVoiceError(currentStrings.micGenericError);
+            }
+            break;
+          default:
+            setVoiceError(currentStrings.micGenericError);
+            break;
         }
+
+        recognitionRef.current = null;
         setIsListening(false);
       };
 
       recognition.onend = () => {
-        setIsListening(false);
         recognitionRef.current = null;
+        if (!isMountedRef.current) return;
+        setIsListening(false);
+        if (!manualStopRef.current && !hasErrorRef.current && !hasTranscriptRef.current) {
+          setVoiceError(TRANSLATIONS[languageRef.current].assistant.micNoSpeechError);
+        }
       };
 
       recognitionRef.current = recognition;
       recognition.start();
       setIsListening(true);
-    } catch {
-      setVoiceError(strings.micGenericError);
+    } catch (err) {
+      recognitionRef.current = null;
       setIsListening(false);
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotAllowedError') {
+        setVoiceError(activeStrings.micDeniedError);
+      } else {
+        setVoiceError(activeStrings.micGenericError);
+      }
     }
-  };
+  }, [stopRecognition]);
 
   const handleMicToggle = () => {
     if (isListening) {
-      recognitionRef.current?.stop();
-      setIsListening(false);
+      stopRecognition(false);
       return;
     }
 
@@ -191,9 +341,8 @@ export const VoiceAssistantTab: React.FC<VoiceAssistantTabProps> = ({
 
   const submitMessage = async (rawMessage: string) => {
     const trimmed = rawMessage.trim();
-    if (isListening) {
-      recognitionRef.current?.stop();
-      setIsListening(false);
+    if (isListening || recognitionRef.current) {
+      stopRecognition(false);
     }
 
     const userMsg: ChatMessage = {
@@ -337,40 +486,66 @@ export const VoiceAssistantTab: React.FC<VoiceAssistantTabProps> = ({
           {/* Voice Input Control + Unsupported / Error Feedback */}
           <div className="space-y-3">
             {!speechSupported ? (
-              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-sm sm:text-base flex items-start gap-3">
+              <div
+                role="status"
+                className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-sm sm:text-base flex items-start gap-3"
+              >
                 <MicOff className="w-5 h-5 text-amber-800 shrink-0 mt-0.5" aria-hidden="true" />
                 <span>{strings.micUnsupported}</span>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={handleMicToggle}
-                className={`w-full min-h-[60px] px-6 py-3.5 rounded-2xl text-base sm:text-lg font-semibold flex items-center justify-center gap-3 transition-all ${
-                  isListening
-                    ? 'bg-red-700 hover:bg-red-800 text-white shadow-sm'
-                    : 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm'
-                }`}
-              >
-                {isListening ? (
-                  <>
-                    <Square className="w-5 h-5 fill-current shrink-0" aria-hidden="true" />
-                    <span>{strings.micStop} · {strings.micListening}</span>
-                  </>
-                ) : (
-                  <>
-                    <Mic className="w-6 h-6 shrink-0" aria-hidden="true" />
-                    <span>{strings.micStart}</span>
-                  </>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleMicToggle}
+                  aria-pressed={isListening}
+                  className={`w-full min-h-[60px] px-6 py-3.5 rounded-2xl text-base sm:text-lg font-semibold flex items-center justify-center gap-3 transition-all ${
+                    isListening
+                      ? 'bg-red-700 hover:bg-red-800 text-white shadow-sm'
+                      : 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm'
+                  }`}
+                >
+                  {isListening ? (
+                    <>
+                      <Square className="w-5 h-5 fill-current shrink-0" aria-hidden="true" />
+                      <span>{strings.micStop}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mic className="w-6 h-6 shrink-0" aria-hidden="true" />
+                      <span>{strings.micStart}</span>
+                    </>
+                  )}
+                </button>
+
+                {isListening && (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm font-medium flex items-center justify-between gap-3"
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{strings.micListening}</span>
+                    </span>
+                    <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-white border border-red-200 text-red-800 tabular-nums shrink-0">
+                      {activeBcp47Lang}
+                    </span>
+                  </div>
                 )}
-              </button>
+              </div>
             )}
 
             {voiceError && (
               <div
                 role="alert"
-                className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-sm"
+                className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-sm flex items-start gap-2.5"
               >
-                {voiceError}
+                <AlertTriangle className="w-4 h-4 text-amber-800 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{voiceError}</span>
               </div>
             )}
           </div>
@@ -393,7 +568,12 @@ export const VoiceAssistantTab: React.FC<VoiceAssistantTabProps> = ({
               id="assistant-input"
               rows={3}
               value={draftText}
-              onChange={(e) => setDraftText(e.target.value)}
+              onChange={(e) => {
+                if (isListening || recognitionRef.current) {
+                  stopRecognition(true);
+                }
+                setDraftText(e.target.value);
+              }}
               placeholder={strings.inputPlaceholder}
               className="w-full rounded-xl border border-[#C8DDD8] bg-[#F8FBFA] focus:bg-white px-4 py-3 text-base text-[#0F2926] placeholder:text-[#66807B] resize-y min-h-[96px]"
             />
@@ -403,7 +583,14 @@ export const VoiceAssistantTab: React.FC<VoiceAssistantTabProps> = ({
                 {draftText.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setDraftText('')}
+                    onClick={() => {
+                      if (isListening || recognitionRef.current) {
+                        stopRecognition(true);
+                      }
+                      baseTextRef.current = '';
+                      setDraftText('');
+                      setVoiceError(null);
+                    }}
                     className="min-h-[44px] px-4 py-2 rounded-xl border border-[#C8DDD8] bg-white hover:bg-[#F2F8F7] text-sm font-medium text-[#355550] flex items-center gap-1.5"
                   >
                     <Eraser className="w-4 h-4" aria-hidden="true" />

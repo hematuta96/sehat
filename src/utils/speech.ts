@@ -15,6 +15,7 @@ export interface SpeechRecognitionEventLike extends Event {
 
 export interface SpeechRecognitionErrorEventLike extends Event {
   error: string;
+  message?: string;
 }
 
 export interface SpeechRecognitionInstance extends EventTarget {
@@ -25,7 +26,12 @@ export interface SpeechRecognitionInstance extends EventTarget {
   start: () => void;
   stop: () => void;
   abort: () => void;
+  onstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+  onspeechend: (() => void) | null;
+  onaudiostart: (() => void) | null;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onnomatch: (() => void) | null;
   onerror: ((event: SpeechRecognitionErrorEventLike) => void) | null;
   onend: (() => void) | null;
 }
@@ -43,6 +49,40 @@ export function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 
 export function isSpeechRecognitionSupported(): boolean {
   return getSpeechRecognitionCtor() !== null;
+}
+
+export function extractTranscriptFromResults(
+  results: SpeechRecognitionEventLike['results']
+): { finalTranscript: string; interimTranscript: string } {
+  let finalParts: string[] = [];
+  const interimParts: string[] = [];
+
+  for (let i = 0; i < results.length; i += 1) {
+    const result = results[i];
+    const transcriptChunk = result?.[0]?.transcript?.trim();
+    if (!transcriptChunk) continue;
+
+    if (result.isFinal) {
+      const prevJoined = finalParts.join(' ');
+      if (
+        prevJoined &&
+        transcriptChunk.length > prevJoined.length &&
+        transcriptChunk.toLowerCase().startsWith(`${prevJoined.toLowerCase()} `)
+      ) {
+        // Guard against mobile browsers that emit cumulative final segments
+        finalParts = [transcriptChunk];
+      } else {
+        finalParts.push(transcriptChunk);
+      }
+    } else {
+      interimParts.push(transcriptChunk);
+    }
+  }
+
+  return {
+    finalTranscript: finalParts.join(' '),
+    interimTranscript: interimParts.join(' '),
+  };
 }
 
 export function isSpeechSynthesisSupported(): boolean {

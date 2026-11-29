@@ -38,6 +38,10 @@ export interface AppStrings {
     micListening: string;
     micUnsupported: string;
     micDeniedError: string;
+    micUnavailableError: string;
+    micNoSpeechError: string;
+    micNetworkError: string;
+    micLangUnsupportedError: string;
     micGenericError: string;
     inputLabel: string;
     inputPlaceholder: string;
@@ -199,6 +203,14 @@ export const TRANSLATIONS: Record<Language, AppStrings> = {
         'Voice input is not supported in this browser. You can type your question below or tap one of the quick options.',
       micDeniedError:
         'Microphone permission was not granted. Please allow microphone access in your browser or type your request below.',
+      micUnavailableError:
+        'No microphone was found or it is being used by another app. Please check your microphone or type your request below.',
+      micNoSpeechError:
+        'No speech was detected. Please tap the microphone and speak clearly, or type your message below.',
+      micNetworkError:
+        'Voice recognition could not connect to the speech service. Please check your internet connection or type your message below.',
+      micLangUnsupportedError:
+        'Voice recognition for this language is not supported in this browser. Please type your message below or switch language.',
       micGenericError:
         'Could not hear clearly. Please try speaking again or type your message below.',
       inputLabel: 'Your message (you can edit speech text before sending)',
@@ -396,6 +408,14 @@ export const TRANSLATIONS: Record<Language, AppStrings> = {
         'ఈ బ్రౌజర్‌లో వాయిస్ గుర్తింపు అందుబాటులో లేదు. దయచేసి క్రింద టైప్ చేయండి లేదా త్వరగా అడిగే బటన్లను నొక్కండి.',
       micDeniedError:
         'మైక్రోఫోన్ అనుమతి ఇవ్వలేదు. దయచేసి బ్రౌజర్‌లో అనుమతి ఇవ్వండి లేదా క్రింద టైప్ చేయండి.',
+      micUnavailableError:
+        'మైక్రోఫోన్ అందుబాటులో లేదు లేదా మరొక యాప్ ఉపయోగిస్తోంది. దయచేసి మైక్రోఫోన్ సరిచూడండి లేదా క్రింద టైప్ చేయండి.',
+      micNoSpeechError:
+        'ఎటువంటి మాటలు వినిపించలేదు. దయచేసి మైక్రోఫోన్ నొక్కి స్పష్టంగా మాట్లాడండి లేదా క్రింద టైప్ చేయండి.',
+      micNetworkError:
+        'వాయిస్ సేవకు ఇంటర్నెట్ కనెక్ట్ కాలేదు. దయచేసి మీ ఇంటర్నెట్ సరిచూడండి లేదా క్రింద టైప్ చేయండి.',
+      micLangUnsupportedError:
+        'ఈ బ్రౌజర్‌లో ఎంచుకున్న భాషకు వాయిస్ గుర్తింపు అందుబాటులో లేదు. దయచేసి క్రింద టైప్ చేయండి లేదా భాష మార్చండి.',
       micGenericError:
         'స్పష్టంగా వినిపించలేదు. దయచేసి మళ్లీ మాట్లాడండి లేదా క్రింద టైప్ చేయండి.',
       inputLabel: 'మీ సందేశం (పంపే ముందు మీరు టెక్స్ట్‌ను మార్చవచ్చు)',
@@ -593,6 +613,14 @@ export const TRANSLATIONS: Record<Language, AppStrings> = {
         'इस ब्राउज़र में आवाज़ से लिखने की सुविधा उपलब्ध नहीं है। आप नीचे अपना सवाल लिख सकते हैं या त्वरित विकल्प चुन सकते हैं।',
       micDeniedError:
         'माइक्रोफ़ोन की अनुमति नहीं मिली। कृपया ब्राउज़र में अनुमति दें या नीचे अपना सवाल टाइप करें।',
+      micUnavailableError:
+        'माइक्रोफ़ोन उपलब्ध नहीं है या किसी दूसरे ऐप में उपयोग हो रहा है। कृपया माइक्रोफ़ोन जांचें या नीचे टाइप करें।',
+      micNoSpeechError:
+        'कोई आवाज़ सुनाई नहीं दी। कृपया माइक दबाकर साफ बोलें या नीचे अपना सवाल लिखें।',
+      micNetworkError:
+        'आवाज़ पहचान सेवा से कनेक्ट नहीं हो सका। कृपया अपना इंटरनेट जांचें या नीचे टाइप करें।',
+      micLangUnsupportedError:
+        'इस ब्राउज़र में चुनी हुई भाषा के लिए आवाज़ से लिखने की सुविधा उपलब्ध नहीं है। कृपया नीचे टाइप करें या भाषा बदलें।',
       micGenericError:
         'आवाज़ साफ नहीं सुनाई दी। कृपया फिर से बोलें या नीचे लिखें।',
       inputLabel: 'आपका संदेश (भेजने से पहले आप शब्दों को बदल सकते हैं)',
